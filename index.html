@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flashcard Master</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Alpine.js for interactivity -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <style>
+        .perspective { perspective: 1000px; }
+        .transform-style { transform-style: preserve-style; }
+        .backface-hidden { backface-visibility: hidden; }
+        .rotate-y-180 { transform: rotateY(180deg); }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col items-center py-10 px-4" 
+      x-data="{
+          cards: JSON.parse(localStorage.getItem('flashcards')) || [
+              { question: 'あなた', answer: 'You' },
+              { question: 'You', answer: 'あなた' }
+          ],
+          newQuestion: '',
+          newAnswer: '',
+          bulkText: '',
+          mode: 'study', // 'study' or 'manage'
+          currentIndex: 0,
+          isFlipped: false,
+
+          saveCards() {
+              localStorage.setItem('flashcards', JSON.stringify(this.cards));
+          },
+          addCard() {
+              if(!this.newQuestion.trim() || !this.newAnswer.trim()) return;
+              this.cards.push({ question: this.newQuestion, answer: this.newAnswer });
+              this.newQuestion = '';
+              this.newAnswer = '';
+              this.saveCards();
+          },
+          deleteCard(index) {
+              this.cards.splice(index, 1);
+              this.saveCards();
+              if(this.currentIndex >= this.cards.length) {
+                  this.currentIndex = Math.max(0, this.cards.length - 1);
+              }
+          },
+          nextCard() {
+              this.isFlipped = false;
+              setTimeout(() => {
+                  this.currentIndex = (this.currentIndex + 1) % this.cards.length;
+              }, 150);
+          },
+          prevCard() {
+              this.isFlipped = false;
+              setTimeout(() => {
+                  this.currentIndex = (this.currentIndex - 1 + this.cards.length) % this.cards.length;
+              }, 150);
+          },
+          exportCSV() {
+              if (this.cards.length === 0) {
+                  alert('No cards to export!');
+                  return;
+              }
+              let csvContent = 'data:text/csv;charset=utf-8,Question,Answer\n';
+              this.cards.forEach(card => {
+                  let q = `\"${card.question.replace(/\"/g, '""')}\"`;
+                  let a = `\"${card.answer.replace(/\"/g, '""')}\"`;
+                  csvContent += `${q},${a}\n`;
+              });
+              let encodedUri = encodeURI(csvContent);
+              let link = document.createElement('a');
+              link.setAttribute('href', encodedUri);
+              link.setAttribute('download', 'flashcards.csv');
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+          },
+          importCSV(event) {
+              let file = event.target.files[0];
+              if (!file) return;
+              let reader = new FileReader();
+              reader.onload = (e) => {
+                  this.processTextData(e.target.result);
+                  event.target.value = '';
+              };
+              reader.readAsText(file);
+          },
+          processBulkPaste() {
+              if (!this.bulkText.trim()) return;
+              this.processTextData(this.bulkText);
+              this.bulkText = '';
+          },
+          processTextData(text) {
+              let lines = text.split('\n');
+              let importedCount = 0;
+
+              for (let line of lines) {
+                  line = line.trim();
+                  if (!line) continue;
+                  
+                  // Support comma, tab (Excel copy-paste), or semicolon separators
+                  let delimiter = line.includes('\t') ? '\t' : (line.includes(',') ? ',' : ';');
+                  let parts = line.split(delimiter);
+                  
+                  if (parts.length >= 2) {
+                      let q = parts[0].trim().replace(/^\"|\"$/g, '');
+                      let a = parts.slice(1).join(',').trim().replace(/^\"|\"$/g, '');
+                      
+                      // Skip header row if present
+                      if (q.toLowerCase() === 'question' && a.toLowerCase() === 'answer') continue;
+
+                      if (q && a) {
+                          this.cards.push({ question: q, answer: a });
+                          importedCount++;
+                      }
+                  }
+              }
+              this.saveCards();
+              alert(`Successfully added ${importedCount} cards!`);
+          }
+      }">
+
+    <!-- App Header -->
+    <header class="w-full max-w-xl text-center mb-8">
+        <h1 class="text-3xl font-bold text-indigo-600 mb-2">Flashcard Master</h1>
+        <p class="text-slate-500 text-sm">Create, study, and master your vocabulary.</p>
+        
+        <!-- Navigation Tabs -->
+        <div class="flex justify-center gap-4 mt-6">
+            <button @click="mode = 'study'; isFlipped = false" 
+                    :class="mode === 'study' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'"
+                    class="px-4 py-2 rounded-lg font-medium shadow-sm transition">
+                Study Mode
+            </button>
+            <button @click="mode = 'manage'" 
+                    :class="mode === 'manage' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'"
+                    class="px-4 py-2 rounded-lg font-medium shadow-sm transition">
+                Manage Cards
+            </button>
+        </div>
+    </header>
+
+    <!-- STUDY MODE -->
+    <main class="w-full max-w-xl flex flex-col items-center" x-show="mode === 'study'">
+        <template x-if="cards.length === 0">
+            <div class="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 text-center w-full">
+                <p class="text-slate-500 mb-4">You don't have any flashcards yet!</p>
+                <button @click="mode = 'manage'" class="text-indigo-600 font-semibold hover:underline">Add some cards now &rarr;</button>
+            </div>
+        </template>
+
+        <template x-if="cards.length > 0">
+            <div class="w-full flex flex-col items-center">
+                <!-- Progress Indicator -->
+                <div class="text-sm font-medium text-slate-400 mb-3">
+                    Card <span x-text="currentIndex + 1"></span> of <span x-text="cards.length"></span>
+                </div>
+
+                <!-- Flashcard Box -->
+                <div class="w-full h-64 perspective cursor-pointer" @click="isFlipped = !isFlipped">
+                    <div class="relative w-full h-full duration-300 transform-style shadow-md rounded-2xl bg-white border border-slate-200 flex items-center justify-center p-6 text-center select-none"
+                         :class="{ 'rotate-y-180': isFlipped }">
+                        
+                        <!-- Front (Question) -->
+                        <div class="absolute inset-0 flex flex-col items-center justify-center p-6 backface-hidden">
+                            <span class="text-xs font-bold uppercase tracking-wider text-indigo-500 mb-2">Question / Term</span>
+                            <p class="text-2xl font-medium text-slate-700" x-text="cards[currentIndex].question"></p>
+                            <span class="absolute bottom-4 text-xs text-slate-400">(Click card to flip)</span>
+                        </div>
+
+                        <!-- Back (Answer) -->
+                        <div class="absolute inset-0 flex flex-col items-center justify-center p-6 backface-hidden rotate-y-180 bg-indigo-50 rounded-2xl">
+                            <span class="text-xs font-bold uppercase tracking-wider text-indigo-600 mb-2">Answer / Definition</span>
+                            <p class="text-2xl font-medium text-indigo-900" x-text="cards[currentIndex].answer"></p>
+                            <span class="absolute bottom-4 text-xs text-indigo-400">(Click card to flip)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Controls -->
+                <div class="flex items-center gap-4 mt-6">
+                    <button @click="prevCard()" class="px-5 py-2 bg-white border border-slate-200 rounded-lg font-medium shadow-sm hover:bg-slate-50 transition">
+                        &larr; Previous
+                    </button>
+                    <button @click="isFlipped = !isFlipped" class="px-5 py-2 bg-indigo-50 text-indigo-600 rounded-lg font-medium hover:bg-indigo-100 transition">
+                        Flip
+                    </button>
+                    <button @click="nextCard()" class="px-5 py-2 bg-white border border-slate-200 rounded-lg font-medium shadow-sm hover:bg-slate-50 transition">
+                        Next &rarr;
+                    </button>
+                </div>
+            </div>
+        </template>
+    </main>
+
+    <!-- MANAGE MODE -->
+    <main class="w-full max-w-xl" x-show="mode === 'manage'" x-cloak>
+        <!-- Import / Export Controls -->
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div>
+                <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400">Data Backup</h2>
+                <p class="text-xs text-slate-500">Export or upload a CSV file.</p>
+            </div>
+            <div class="flex items-center gap-3 w-full sm:w-auto">
+                <button @click="exportCSV()" class="flex-1 sm:flex-none px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg transition text-center">
+                    Export CSV
+                </button>
+                <label class="flex-1 sm:flex-none px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-sm font-medium rounded-lg transition cursor-pointer text-center">
+                    Import CSV File
+                    <input type="file" accept=".csv,.txt" @change="importCSV($event)" class="hidden">
+                </label>
+            </div>
+        </div>
+
+        <!-- Bulk Copy-Paste Box (Super Easy for Spreadsheet Lists) -->
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 mb-6">
+            <h2 class="text-lg font-semibold mb-2 text-slate-700">Quick Bulk Paste</h2>
+            <p class="text-xs text-slate-500 mb-4">You can highlight rows from Excel/Spreadsheets and paste them right here!</p>
+            <textarea x-model="bulkText" rows="4" placeholder="Paste rows here (e.g. あなた   You)" 
+                      class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm mb-3"></textarea>
+            <button @click="processBulkPaste()" class="w-full py-2 bg-slate-800 hover:bg-slate-900 text-white font-medium rounded-lg transition text-sm">
+                Import Pasted Words
+            </button>
+        </div>
+
+        <!-- Add Single Card Form -->
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 mb-6">
+            <h2 class="text-lg font-semibold mb-4 text-slate-700">Add Single Flashcard</h2>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Question / Japanese</label>
+                    <input type="text" x-model="newQuestion" placeholder="e.g., あなた" 
+                           class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Answer / English</label>
+                    <input type="text" x-model="newAnswer" placeholder="e.g., You" 
+                           class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <button @click="addCard()" class="w-full py-2 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 transition">
+                    Add Card
+                </button>
+            </div>
+        </div>
+
+        <!-- Existing Cards List -->
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+            <h2 class="text-lg font-semibold mb-4 text-slate-700">Your Cards (<span x-text="cards.length"></span>)</h2>
+            <div class="space-y-3 max-h-72 overflow-y-auto pr-1">
+                <template x-for="(card, index) in cards" :key="index">
+                    <div class="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                        <div class="truncate mr-4">
+                            <p class="text-sm font-semibold text-slate-700 truncate" x-text="card.question"></p>
+                            <p class="text-xs text-slate-500 truncate" x-text="card.answer"></p>
+                        </div>
+                        <button @click="deleteCard(index)" class="text-red-500 hover:text-red-700 text-sm font-medium px-2 py-1">
+                            Delete
+                        </button>
+                    </div>
+                </template>
+                <template x-if="cards.length === 0">
+                    <p class="text-sm text-slate-400 text-center py-4">No cards added yet.</p>
+                </template>
+            </div>
+        </div>
+    </main>
+
+</body>
+</html>
