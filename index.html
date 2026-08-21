@@ -70,6 +70,33 @@
             background-color: #475569;
         }
 
+        button.danger {
+            background-color: #ef4444;
+        }
+        button.danger:hover {
+            background-color: #dc2626;
+        }
+
+        /* Deck Selection Bar */
+        .deck-bar {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            background: white;
+            padding: 12px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+
+        .deck-bar select {
+            flex: 1;
+            padding: 8px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            font-size: 1rem;
+        }
+
         /* Tabs */
         .tabs {
             display: flex;
@@ -205,20 +232,32 @@
         <div class="actions">
             <label for="csvFileInput" class="button" style="background:#0d9488; color:white; padding:8px 14px; border-radius:6px; cursor:pointer; font-size:0.9rem; font-weight:500;">Import CSV</label>
             <input type="file" id="csvFileInput" accept=".csv">
-            <button class="secondary" onclick="exportCSV()">Export CSV</button>
+            <button class="secondary" onclick="exportCSV()">Export Deck</button>
         </div>
     </header>
 
+    <!-- Deck Selector Bar -->
+    <div class="deck-bar">
+        <select id="deckSelect" onchange="switchActiveDeck(this.value)">
+            <!-- Populated dynamically -->
+        </select>
+        <button onclick="createNewDeck()">New Deck</button>
+        <button class="danger" onclick="deleteCurrentDeck()">Delete Deck</button>
+    </div>
+
     <div class="tabs">
         <button class="tab-btn active" onclick="switchTab('study')">Study Mode</button>
-        <button class="tab-btn" onclick="switchTab('manage')">Manage Deck (<span id="cardCount">0</span>)</button>
+        <button class="tab-btn" onclick="switchTab('manage')">Manage Cards (<span id="cardCount">0</span>)</button>
     </div>
 
     <!-- STUDY VIEW -->
     <div id="studyView" class="view-section active">
+        <div style="display: flex; justify-content: flex-end; margin-bottom: 10px;">
+            <button class="secondary" onclick="shuffleCards()" style="font-size: 0.8rem; padding: 4px 10px;">🔀 Shuffle Cards</button>
+        </div>
         <div class="flashcard-container" onclick="flipCard()">
             <div class="flashcard" id="cardElement">
-                <div class="card-face card-front" id="cardFront">Click 'Import CSV' or add cards to begin!</div>
+                <div class="card-face card-front" id="cardFront">No cards in this deck.</div>
                 <div class="card-face card-back" id="cardBack">-</div>
             </div>
         </div>
@@ -238,7 +277,7 @@
                     <th>Back</th>
                     <th>Action</th>
                 </tr>
-            </i>
+            </thead>
             <tbody id="cardTableBody">
                 <!-- Populated dynamically -->
             </tbody>
@@ -253,18 +292,74 @@
 </div>
 
 <script>
-    let cards = JSON.parse(localStorage.getItem('flashcards')) || [
-        { front: "あなた", back: "You" },
-        { front: "You", back: "あなた" },
-        { front: "こんにちは", back: "Hello" }
-    ];
+    // Structure: decks is an object where keys are deck names and values are arrays of cards
+    let decks = JSON.parse(localStorage.getItem('flashcard_decks')) || {
+        "Default Vocabulary": [
+            { front: "あなた", back: "You" },
+            { front: "こんにちは", back: "Hello" }
+        ]
+    };
 
+    let currentDeckName = Object.keys(decks)[0] || "Default Vocabulary";
     let currentIndex = 0;
     let isFlipped = false;
 
-    function saveAndRefresh() {
-        localStorage.setItem('flashcards', JSON.stringify(cards));
-        updateUI();
+    function saveToStorage() {
+        localStorage.setItem('flashcard_decks', JSON.stringify(decks));
+    }
+
+    function initApp() {
+        updateDeckSelector();
+        showCard();
+    }
+
+    function updateDeckSelector() {
+        const select = document.getElementById('deckSelect');
+        select.innerHTML = '';
+        Object.keys(decks).forEach(deckName => {
+            const option = document.createElement('option');
+            option.value = deckName;
+            option.textContent = deckName;
+            if (deckName === currentDeckName) option.selected = true;
+            select.appendChild(option);
+        });
+    }
+
+    function switchActiveDeck(deckName) {
+        currentDeckName = deckName;
+        currentIndex = 0;
+        isFlipped = false;
+        showCard();
+        renderTable();
+    }
+
+    function createNewDeck() {
+        let deckName = prompt("Enter a name for the new deck:");
+        if (!deckName) return;
+        deckName = deckName.trim();
+        if (decks[deckName]) {
+            alert("A deck with this name already exists.");
+            return;
+        }
+        decks[deckName] = [];
+        saveToStorage();
+        updateDeckSelector();
+        switchActiveDeck(deckName);
+    }
+
+    function deleteCurrentDeck() {
+        const deckKeys = Object.keys(decks);
+        if (deckKeys.length <= 1) {
+            alert("You must keep at least one deck.");
+            return;
+        }
+        if (confirm(`Are you sure you want to delete the deck "${currentDeckName}"?`)) {
+            delete decks[currentDeckName];
+            saveToStorage();
+            currentDeckName = Object.keys(decks)[0];
+            updateDeckSelector();
+            switchActiveDeck(currentDeckName);
+        }
     }
 
     function switchTab(tab) {
@@ -285,6 +380,8 @@
     }
 
     // Study Logic
+    let currentCards = () => decks[currentDeckName] || [];
+
     function showCard() {
         const frontEl = document.getElementById('cardFront');
         const backEl = document.getElementById('cardBack');
@@ -294,8 +391,9 @@
         cardEl.classList.remove('flipped');
         isFlipped = false;
 
+        let cards = currentCards();
         if (cards.length === 0) {
-            frontEl.textContent = "No cards available. Import a CSV or add cards.";
+            frontEl.textContent = "This deck is empty. Import a CSV or add cards.";
             backEl.textContent = "-";
             progressEl.textContent = "0 / 0";
             return;
@@ -307,7 +405,7 @@
     }
 
     function flipCard() {
-        if (cards.length === 0) return;
+        if (currentCards().length === 0) return;
         const cardEl = document.getElementById('cardElement');
         isFlipped = !isFlipped;
         if (isFlipped) {
@@ -318,20 +416,37 @@
     }
 
     function nextCard() {
+        let cards = currentCards();
         if (cards.length === 0) return;
         currentIndex = (currentIndex + 1) % cards.length;
         showCard();
     }
 
     function prevCard() {
+        let cards = currentCards();
         if (cards.length === 0) return;
         currentIndex = (currentIndex - 1 + cards.length) % cards.length;
         showCard();
     }
 
+    function shuffleCards() {
+        let cards = currentCards();
+        if (cards.length <= 1) return;
+        // Fisher-Yates shuffle
+        for (let i = cards.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [cards[i], cards[j]] = [cards[j], cards[i]];
+        }
+        currentIndex = 0;
+        saveToStorage();
+        showCard();
+        alert("Deck shuffled!");
+    }
+
     // Management Logic
     function renderTable() {
         const tbody = document.getElementById('cardTableBody');
+        let cards = currentCards();
         document.getElementById('cardCount').textContent = cards.length;
         tbody.innerHTML = '';
 
@@ -340,7 +455,7 @@
             tr.innerHTML = `
                 <td>${escapeHtml(card.front)}</td>
                 <td>${escapeHtml(card.back)}</td>
-                <td><button class="secondary" style="padding: 4px 8px; background: #ef4444;" onclick="deleteCard(${index})">Delete</button></td>
+                <td><button class="secondary danger" style="padding: 4px 8px;" onclick="deleteCard(${index})">Delete</button></td>
             `;
             tbody.appendChild(tr);
         });
@@ -351,16 +466,16 @@
         const backInput = document.getElementById('newBack');
         if (!frontInput.value.trim() || !backInput.value.trim()) return;
 
-        cards.push({ front: frontInput.value.trim(), back: backInput.value.trim() });
+        decks[currentDeckName].push({ front: frontInput.value.trim(), back: backInput.value.trim() });
         frontInput.value = '';
         backInput.value = '';
-        saveAndRefresh();
+        saveToStorage();
         renderTable();
     }
 
     function deleteCard(index) {
-        cards.splice(index, 1);
-        saveAndRefresh();
+        decks[currentDeckName].splice(index, 1);
+        saveToStorage();
         renderTable();
     }
 
@@ -369,21 +484,24 @@
         const file = e.target.files[0];
         if (!file) return;
 
+        // Automatically name the new deck after the uploaded file name (minus extension)
+        let newDeckName = file.name.replace(/\.[^/.]+$/, "");
+
         const reader = new FileReader();
         reader.onload = function(event) {
             const text = event.target.result;
-            parseCSV(text);
+            parseCSV(text, newDeckName);
         };
         reader.readAsText(file);
+        e.target.value = ''; // Reset file input
     });
 
-    function parseCSV(text) {
+    function parseCSV(text, deckName) {
         const lines = text.split(/\r\n|\n/);
         const newCards = [];
 
         for (let line of lines) {
             if (!line.trim()) continue;
-            // Basic CSV split supporting quotes or simple commas/semicolons/tabs
             let row = line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/);
             if (row.length >= 2) {
                 let front = row[0].replace(/^"|"$/g, '').trim();
@@ -395,9 +513,19 @@
         }
 
         if (newCards.length > 0) {
-            cards = newCards;
-            saveAndRefresh();
-            alert(`Successfully imported ${cards.length} cards!`);
+            // Handle naming collisions if deck already exists
+            let finalDeckName = deckName;
+            let counter = 1;
+            while (decks[finalDeckName]) {
+                finalDeckName = `${deckName} (${counter++})`;
+            }
+
+            decks[finalDeckName] = newCards;
+            currentDeckName = finalDeckName;
+            saveToStorage();
+            updateDeckSelector();
+            switchActiveDeck(currentDeckName);
+            alert(`Successfully imported ${newCards.length} cards into a new deck: "${finalDeckName}"!`);
             switchTab('study');
         } else {
             alert("Could not parse any valid cards from the CSV file.");
@@ -405,8 +533,9 @@
     }
 
     function exportCSV() {
+        let cards = currentCards();
         if (cards.length === 0) {
-            alert("No cards to export!");
+            alert("No cards to export in this deck!");
             return;
         }
 
@@ -419,7 +548,7 @@
         const encodedUri = encodeURI(csvContent);
         const link = document.createElement("a");
         link.setAttribute("href", encodedUri);
-        link.setAttribute("download", "flashcards_export.csv");
+        link.setAttribute("download", `${currentDeckName.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_export.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -430,7 +559,7 @@
     }
 
     // Initial load
-    showCard();
+    initApp();
 </script>
 
 </body>
